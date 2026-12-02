@@ -8,7 +8,7 @@ import br.com.uberhub.mentorship.model.Mentorship;
 
 public interface MentorshipRepository extends JpaRepository<Mentorship, Long> {
 
-    List<Mentorship> findByMenteeId(String menteeId);
+    List<Mentorship> findByMenteeIdOrderByCreatedAtDesc(String menteeId);
 
-    List<Mentorship> findByMentorId(String mentorId);
+    List<Mentorship> findByMentorIdOrderByCreatedAtDesc(String mentorId);
 }

@@ -1,66 +1,67 @@
 package br.com.uberhub.mentorship.model;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 
 import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
-import jakarta.persistence.*;
-import lombok.*;
+import jakarta.persistence.Column;
+import jakarta.persistence.Embedded;
+import jakarta.persistence.Entity;
+import jakarta.persistence.EntityListeners;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.GeneratedValue;
+import jakarta.persistence.GenerationType;
+import jakarta.persistence.Id;
+import jakarta.persistence.Table;
+import lombok.AllArgsConstructor;
+import lombok.Builder;
+import lombok.Getter;
+import lombok.NoArgsConstructor;
+import lombok.Setter;
 
 @Entity
 @Table(name = "mentorships")
 @EntityListeners(AuditingEntityListener.class)
-@Getter @Setter @Builder @NoArgsConstructor @AllArgsConstructor
+@Getter
+@Setter
+@Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class Mentorship {
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "mentor_id", nullable = false, length = 64)
-    private String mentorId;
-
     @Column(name = "mentee_id", nullable = false, length = 64)
     private String menteeId;
 
-    @Column(nullable = false)
-    private String topic;
+    /** Pode ser nulo enquanto status = pending_match. */
+    @Column(name = "mentor_id", length = 64)
+    private String mentorId;
 
-    @ElementCollection
-    @CollectionTable(name = "mentorship_tags", joinColumns = @JoinColumn(name = "mentorship_id"))
-    @Column(name = "tag", length = 100)
-    @Builder.Default
-    private List<String> tags = new ArrayList<>();
+    @Column(name = "voucher_id", length = 64)
+    private String voucherId;
 
     @Enumerated(EnumType.STRING)
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = 30)
     private MentorshipStatus status;
 
-    @Embedded
-    private Schedule schedule;
+    @Column(name = "matching_score")
+    private Double matchingScore;
+
+    @Column(name = "mentee_feedback_submitted", nullable = false)
+    @Builder.Default
+    private boolean menteeFeedbackSubmitted = false;
 
     @Embedded
-    @AttributeOverrides({
-        @AttributeOverride(name = "rating",    column = @Column(name = "mentor_feedback_rating")),
-        @AttributeOverride(name = "comment",   column = @Column(name = "mentor_feedback_comment", length = 1000)),
-        @AttributeOverride(name = "createdAt", column = @Column(name = "mentor_feedback_at"))
-    })
-    private Feedback mentorFeedback;
+    private MentorshipPreferences preferences;
 
     @Embedded
-    @AttributeOverrides({
-        @AttributeOverride(name = "rating",    column = @Column(name = "mentee_feedback_rating")),
-        @AttributeOverride(name = "comment",   column = @Column(name = "mentee_feedback_comment", length = 1000)),
-        @AttributeOverride(name = "createdAt", column = @Column(name = "mentee_feedback_at"))
-    })
-    private Feedback menteeFeedback;
-
-    @Embedded
-    private ChangeRequest changeRequest;
+    private ScheduledSession scheduledSession;
 
     @CreatedDate
     @Column(name = "created_at", updatable = false)
