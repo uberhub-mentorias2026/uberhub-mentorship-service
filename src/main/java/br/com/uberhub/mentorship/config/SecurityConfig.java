@@ -15,14 +15,9 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
-import org.springframework.security.oauth2.server.resource.authentication.JwtGrantedAuthoritiesConverter;
 import org.springframework.security.web.SecurityFilterChain;
 
-/**
- * Segurança stateless baseada em JWT.
- * ATENÇÃO: algoritmo (HS256), segredo e nome do claim de roles precisam ser
- * alinhados com o auth-service (Equipe B).
- */
+/** Segurança stateless baseada no JWT emitido pelo auth-service. */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
@@ -41,22 +36,22 @@ public class SecurityConfig {
         return http.build();
     }
 
+    /** Chave pública (JWKS, RS256) se configurada; caso contrário, segredo compartilhado (HS256). */
     @Bean
-    JwtDecoder jwtDecoder(@Value("${security.jwt.secret}") String secret) {
+    JwtDecoder jwtDecoder(@Value("${security.jwt.secret}") String secret,
+                          @Value("${security.jwt.jwk-set-uri:}") String jwkSetUri) {
+        if (jwkSetUri != null && !jwkSetUri.isBlank()) {
+            return NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
+        }
         SecretKeySpec key = new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), "HmacSHA256");
         return NimbusJwtDecoder.withSecretKey(key).build();
     }
 
-    /** Converte o claim de roles do token em authorities "ROLE_MENTOR", "ROLE_MENTEE"... */
     @Bean
     JwtAuthenticationConverter jwtAuthenticationConverter(
-            @Value("${security.jwt.roles-claim:role}") String rolesClaim) {
-        JwtGrantedAuthoritiesConverter authorities = new JwtGrantedAuthoritiesConverter();
-        authorities.setAuthoritiesClaimName(rolesClaim);
-        authorities.setAuthorityPrefix("ROLE_");
-
+            @Value("${security.jwt.roles-claim:roles,role}") String rolesClaim) {
         JwtAuthenticationConverter converter = new JwtAuthenticationConverter();
-        converter.setJwtGrantedAuthoritiesConverter(authorities);
+        converter.setJwtGrantedAuthoritiesConverter(new JwtRolesConverter(rolesClaim));
         return converter;
     }
 }

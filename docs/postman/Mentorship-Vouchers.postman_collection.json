@@ -1,0 +1,593 @@
+{
+  "info": {
+    "name": "mentorship-service - Vouchers",
+    "description": "Demonstração da API de vouchers do mentorship-service.\n\nPré-requisitos: MySQL no ar (docker compose up -d) e aplicação rodando (mvn spring-boot:run).\nOs tokens JWT são gerados automaticamente por scripts de pré-requisição, simulando o auth-service.\nUse o Collection Runner para executar tudo em sequência.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8084"
+    },
+    {
+      "key": "jwtSecret",
+      "value": "dev-only-secret-change-me-0123456789-abcdef"
+    },
+    {
+      "key": "voucherCode",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0 - Saúde e segurança básica",
+      "item": [
+        {
+          "name": "Health check (sem token)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/actuator/health",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "actuator",
+                "health"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200 (aplicação no ar)\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Banco conectado: status UP\", () => pm.expect(pm.response.json().status).to.eql(\"UP\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resgatar sem token",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vouchers/redeem",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "vouchers",
+                "redeem"
+              ]
+            },
+            "description": "Sem o header Authorization, o Spring Security bloqueia a requisição.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"AAAA-BBBB-CCCC\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 401 (não autenticado)\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "event": []
+    },
+    {
+      "name": "1 - Admin (simula o admin-service)",
+      "item": [
+        {
+          "name": "Gerar 2 vouchers para o mentor-1",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vouchers/generate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "vouchers",
+                "generate"
+              ]
+            },
+            "description": "Guarda o primeiro código na variável {{voucherCode}} para as próximas requisições.",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 2,\n  \"ownerId\": \"mentor-1\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 201 (criados)\", () => pm.response.to.have.status(201));",
+                  "const body = pm.response.json();",
+                  "pm.test(\"Gerou 2 vouchers\", () => pm.expect(body).to.have.lengthOf(2));",
+                  "pm.test(\"Formato XXXX-XXXX-XXXX (14 caracteres)\", () => body.forEach(v => {",
+                  "  pm.expect(v.code).to.have.lengthOf(14);",
+                  "  pm.expect(v.code).to.match(/^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);",
+                  "}));",
+                  "pm.test(\"Todos nascem AVAILABLE\", () => body.forEach(v => pm.expect(v.status).to.eql(\"AVAILABLE\")));",
+                  "pm.collectionVariables.set(\"voucherCode\", body[0].code);"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Gera um JWT de desenvolvimento (HS256) para o perfil ADMIN.",
+              "// Simula o token que o auth-service emitiria (mesmo segredo do application.properties).",
+              "const sub = \"admin-1\";",
+              "const role = \"ADMIN\";",
+              "const b64url = (wa) => CryptoJS.enc.Base64.stringify(wa).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
+              "const enc = (obj) => b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(obj)));",
+              "const unsigned = enc({ alg: \"HS256\", typ: \"JWT\" }) + \".\" + enc({ sub: sub, role: role });",
+              "const signature = b64url(CryptoJS.HmacSHA256(unsigned, pm.collectionVariables.get(\"jwtSecret\")));",
+              "pm.request.headers.upsert({ key: \"Authorization\", value: \"Bearer \" + unsigned + \".\" + signature });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "2 - Mentor",
+      "item": [
+        {
+          "name": "Listar meus vouchers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vouchers/mentor",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "vouchers",
+                "mentor"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200 (lista do mentor)\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Contém o voucher liberado pelo admin\", () => pm.expect(pm.response.json().map(v => v.code)).to.include(pm.collectionVariables.get(\"voucherCode\")));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mentor tentando resgatar",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vouchers/redeem",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "vouchers",
+                "redeem"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{voucherCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 403 (mentor não pode resgatar)\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Gera um JWT de desenvolvimento (HS256) para o perfil MENTOR.",
+              "// Simula o token que o auth-service emitiria (mesmo segredo do application.properties).",
+              "const sub = \"mentor-1\";",
+              "const role = \"MENTOR\";",
+              "const b64url = (wa) => CryptoJS.enc.Base64.stringify(wa).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
+              "const enc = (obj) => b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(obj)));",
+              "const unsigned = enc({ alg: \"HS256\", typ: \"JWT\" }) + \".\" + enc({ sub: sub, role: role });",
+              "const signature = b64url(CryptoJS.HmacSHA256(unsigned, pm.collectionVariables.get(\"jwtSecret\")));",
+              "pm.request.headers.upsert({ key: \"Authorization\", value: \"Bearer \" + unsigned + \".\" + signature });"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "3 - Mentorado",
+      "item": [
+        {
+          "name": "Validar voucher (disponível)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vouchers/validate/{{voucherCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "vouchers",
+                "validate",
+                "{{voucherCode}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200 (encontrado)\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"valid = true\", () => pm.expect(pm.response.json().valid).to.eql(true));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resgatar voucher",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vouchers/redeem",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "vouchers",
+                "redeem"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{voucherCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200 (resgatado)\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Status REDEEMED e data de resgate preenchida\", () => {",
+                  "  const b = pm.response.json();",
+                  "  pm.expect(b.status).to.eql(\"REDEEMED\");",
+                  "  pm.expect(b.redeemedAt).to.not.eql(null);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resgatar o mesmo voucher de novo",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vouchers/redeem",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "vouchers",
+                "redeem"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"{{voucherCode}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 409 (já utilizado)\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Mensagem de erro clara\", () => pm.expect(pm.response.json().message).to.include(\"utilizado\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Validar voucher (já usado)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vouchers/validate/{{voucherCode}}",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "vouchers",
+                "validate",
+                "{{voucherCode}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 200 (encontrado)\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"valid = false\", () => pm.expect(pm.response.json().valid).to.eql(false));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resgatar com formato inválido",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vouchers/redeem",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "vouchers",
+                "redeem"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"ABCD-1234\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 400 (formato inválido)\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Resgatar código inexistente",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vouchers/redeem",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "vouchers",
+                "redeem"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"ZZZZ-ZZZZ-ZZZZ\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 404 (não encontrado)\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mentorado tentando gerar vouchers",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/vouchers/generate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "v1",
+                "vouchers",
+                "generate"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"quantity\": 1\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"Status 403 (só o ADMIN gera)\", () => pm.response.to.have.status(403));"
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "// Gera um JWT de desenvolvimento (HS256) para o perfil MENTEE.",
+              "// Simula o token que o auth-service emitiria (mesmo segredo do application.properties).",
+              "const sub = \"mentee-1\";",
+              "const role = \"MENTEE\";",
+              "const b64url = (wa) => CryptoJS.enc.Base64.stringify(wa).replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
+              "const enc = (obj) => b64url(CryptoJS.enc.Utf8.parse(JSON.stringify(obj)));",
+              "const unsigned = enc({ alg: \"HS256\", typ: \"JWT\" }) + \".\" + enc({ sub: sub, role: role });",
+              "const signature = b64url(CryptoJS.HmacSHA256(unsigned, pm.collectionVariables.get(\"jwtSecret\")));",
+              "pm.request.headers.upsert({ key: \"Authorization\", value: \"Bearer \" + unsigned + \".\" + signature });"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

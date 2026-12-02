@@ -1,0 +1,17 @@
+{
+  "name": "profile-service: perfil de um mentor",
+  "request": { "method": "GET", "urlPathPattern": "/api/v1/profiles/mentor/[^/]+" },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "mentorId": "mentor-demo-1",
+      "miniBio": "Engenheira de software com foco em backend Java e carreira.",
+      "areas": ["Java", "Spring Boot", "Carreira"],
+      "schedulingLink": "https://calendar.google.com/mentor-demo-1",
+      "status": "APPROVED",
+      "approvedAt": "2026-11-01T10:00:00",
+      "approvedBy": "admin-demo"
+    }
+  }
+}

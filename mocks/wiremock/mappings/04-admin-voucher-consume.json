@@ -1,0 +1,19 @@
+{
+  "name": "admin-service: consumir voucher",
+  "request": { "method": "POST", "urlPathPattern": "/api/v1/admin/vouchers/[^/]+/consume" },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "id": "voucher-demo-1",
+      "code": "MNT-DEMO0001",
+      "menteeId": "mentee-demo-1",
+      "value": 100,
+      "status": "used",
+      "mentorshipEligible": true,
+      "expiresAt": "2027-05-01T00:00:00",
+      "redeemedAt": "2026-11-02T09:00:00",
+      "usedAt": "2026-11-03T09:00:00"
+    }
+  }
+}

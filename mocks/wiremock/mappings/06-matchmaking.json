@@ -1,0 +1,13 @@
+{
+  "name": "matchmaking-service: melhor mentor",
+  "request": { "method": "POST", "urlPath": "/api/v1/matchmaking" },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "mentorId": "mentor-demo-1",
+      "matchScore": 0.82,
+      "confidence": "high"
+    }
+  }
+}

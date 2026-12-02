@@ -18,6 +18,7 @@ import br.com.uberhub.mentorship.dto.request.GenerateVouchersRequest;
 import br.com.uberhub.mentorship.dto.request.RedeemVoucherRequest;
 import br.com.uberhub.mentorship.dto.response.ValidateVoucherResponse;
 import br.com.uberhub.mentorship.dto.response.VoucherResponse;
+import br.com.uberhub.mentorship.security.CurrentUser;
 import br.com.uberhub.mentorship.service.VoucherService;
 import jakarta.validation.Valid;
 
@@ -43,7 +44,7 @@ public class VoucherController {
     @GetMapping("/mentor")
     @PreAuthorize("hasRole('MENTOR')")
     public List<VoucherResponse> listMine(@AuthenticationPrincipal Jwt jwt) {
-        return service.listByOwner(jwt.getSubject());
+        return service.listByOwner(CurrentUser.id(jwt));
     }
 
     /** Mentorado resgata um voucher. */
@@ -51,7 +52,7 @@ public class VoucherController {
     @PreAuthorize("hasRole('MENTEE')")
     public VoucherResponse redeem(@Valid @RequestBody RedeemVoucherRequest request,
                                   @AuthenticationPrincipal Jwt jwt) {
-        return service.redeem(request.code(), jwt.getSubject());
+        return service.redeem(request.code(), CurrentUser.id(jwt));
     }
 
     /** Qualquer usuário autenticado pode consultar se um código está disponível. */

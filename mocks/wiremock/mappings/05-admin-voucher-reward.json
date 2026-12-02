@@ -1,0 +1,17 @@
+{
+  "name": "admin-service: criar voucher de recompensa",
+  "request": { "method": "POST", "urlPath": "/api/v1/admin/vouchers" },
+  "response": {
+    "status": 201,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "id": "voucher-reward-1",
+      "code": "MNT-REWARD01",
+      "menteeId": "mentee-demo-1",
+      "value": 100,
+      "status": "active",
+      "mentorshipEligible": true,
+      "expiresAt": "2027-05-01T00:00:00"
+    }
+  }
+}

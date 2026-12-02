@@ -1,0 +1,13 @@
+{
+  "name": "profile-service: lista de mentores aprovados",
+  "request": { "method": "GET", "urlPath": "/api/v1/profiles/mentors" },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": [
+      { "mentorId": "mentor-demo-1", "miniBio": "Engenheira de software com foco em backend Java e carreira.", "areas": ["Java", "Spring Boot", "Carreira"], "schedulingLink": "https://calendar.google.com/mentor-demo-1", "status": "APPROVED", "approvedAt": "2026-11-01T10:00:00", "approvedBy": "admin-demo" },
+      { "mentorId": "mentor-demo-2", "miniBio": "Tech lead em dados e arquitetura de microsservicos.", "areas": ["Microsservicos", "Docker", "Banco de Dados"], "schedulingLink": "https://calendar.google.com/mentor-demo-2", "status": "APPROVED", "approvedAt": "2026-11-01T10:00:00", "approvedBy": "admin-demo" },
+      { "mentorId": "mentor-demo-3", "miniBio": "Product manager com experiencia em startups.", "areas": ["Produto", "Empreendedorismo"], "schedulingLink": "https://calendar.google.com/mentor-demo-3", "status": "APPROVED", "approvedAt": "2026-11-01T10:00:00", "approvedBy": "admin-demo" }
+    ]
+  }
+}

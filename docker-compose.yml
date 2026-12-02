@@ -1,5 +1,14 @@
+# MODO AUTONOMO: sobe o mentorship-service com o banco e um servidor de mocks
+# (WireMock) no lugar de profile-service, admin-service e matchmaking-service.
+#
+#   docker compose up -d --build                  # banco + mocks + mentorship-service
+#   docker compose up -d mentorship-db            # só o banco (rodando a aplicação pela IDE)
+#   docker compose --profile tunnel up -d --build # inclui o ngrok (precisa de NGROK_AUTHTOKEN)
+#
+# Variáveis podem ser definidas em um arquivo .env (que NÃO vai para o Git).
+
 services:
-  mysql:
+  mentorship-db:
     image: mysql:8.4
     container_name: mentorship-mysql
     environment:
@@ -9,6 +18,52 @@ services:
       - "3307:3306"
     volumes:
       - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-proot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mock-backend:
+    image: wiremock/wiremock:3.9.1
+    container_name: mentorship-mock-backend
+    volumes:
+      - ./mocks/wiremock:/home/wiremock
+    ports:
+      - "8089:8080"
+
+  mentorship-service:
+    build: .
+    container_name: mentorship-service
+    depends_on:
+      mentorship-db:
+        condition: service_healthy
+      mock-backend:
+        condition: service_started
+    ports:
+      - "8084:8084"
+    environment:
+      DB_URL: jdbc:mysql://mentorship-db:3306/mentorship?serverTimezone=UTC
+      DB_USER: root
+      DB_PASSWORD: root
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789-abcdef}
+      JWT_ROLES_CLAIM: ${JWT_ROLES_CLAIM:-roles,role}
+      PROFILE_URL: http://mock-backend:8080
+      ADMIN_URL: http://mock-backend:8080
+      MATCHMAKING_URL: http://mock-backend:8080
+
+  # Opcional: expõe o mentorship-service na internet. Só sobe com --profile tunnel.
+  ngrok:
+    image: ngrok/ngrok:latest
+    container_name: mentorship-ngrok
+    profiles: ["tunnel"]
+    command: ["http", "mentorship-service:8084"]
+    environment:
+      NGROK_AUTHTOKEN: ${NGROK_AUTHTOKEN:-}
+    ports:
+      - "4040:4040"
+    depends_on:
+      - mentorship-service
 
 volumes:
   mysql-data:
