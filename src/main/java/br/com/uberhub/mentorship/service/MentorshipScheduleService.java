@@ -1,48 +1,20 @@
 package br.com.uberhub.mentorship.service;
 
-import java.time.Instant;
-import java.util.EnumSet;
-import java.util.Set;
-
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import br.com.uberhub.mentorship.dto.request.ScheduleMentorshipRequest;
 import br.com.uberhub.mentorship.dto.response.MentorshipScheduleResponse;
-import br.com.uberhub.mentorship.exception.ConflictException;
-import br.com.uberhub.mentorship.exception.ForbiddenException;
+import br.com.uberhub.mentorship.exception.BusinessRuleException;
 import br.com.uberhub.mentorship.exception.NotFoundException;
 import br.com.uberhub.mentorship.mapper.MentorshipScheduleMapper;
 import br.com.uberhub.mentorship.model.Mentorship;
 import br.com.uberhub.mentorship.model.MentorshipStatus;
-import br.com.uberhub.mentorship.model.Schedule;
+import br.com.uberhub.mentorship.model.ScheduledSession;
 import br.com.uberhub.mentorship.repository.MentorshipRepository;
 
-/**
- * Regras de negócio de agendamento e transição de status da mentoria.
- *
- * Transições cobertas aqui:
- * PENDING/SCHEDULED --schedule()--> SCHEDULED
- * SCHEDULED         --confirmSchedule()--> CONFIRMED
- * * --updateStatus(CANCELLED)--> CANCELLED   (exceto a partir de COMPLETED/CANCELLED)
- * CONFIRMED         --updateStatus(COMPLETED)--> COMPLETED
- *
- * PENDING (criação) e CHANGE_REQUESTED (pedido de troca) são responsabilidade de
- * outras frentes (Manzi / Matheus); updateStatus() não aceita esses valores como
- * destino para não duplicar essa lógica.
- */
 @Service
 public class MentorshipScheduleService {
-
-    /** A partir de qual status é possível (re)agendar uma sessão. */
-    private static final Set<MentorshipStatus> SCHEDULABLE_FROM =
-            EnumSet.of(MentorshipStatus.PENDING, MentorshipStatus.SCHEDULED);
-
-    /** A partir de qual status é possível cancelar a mentoria via PUT /status. */
-    private static final Set<MentorshipStatus> CANCELLABLE_FROM = EnumSet.of(
-            MentorshipStatus.PENDING,
-            MentorshipStatus.SCHEDULED,
-            MentorshipStatus.CONFIRMED,
-            MentorshipStatus.CHANGE_REQUESTED);
 
     private final MentorshipRepository repository;
     private final MentorshipScheduleMapper mapper;
@@ -52,87 +24,110 @@ public class MentorshipScheduleService {
         this.mapper = mapper;
     }
 
-    /** Mentor propõe (ou reagenda) data/hora da sessão. */
+    /** Mentor registra ou reagenda a sessão (matched -> scheduled ou scheduled -> scheduled). */
     @Transactional
-    public MentorshipScheduleResponse schedule(Long id, Instant dateTime, String mentorId) {
-        Mentorship mentorship = find(id);
+    public MentorshipScheduleResponse schedule(Long id, ScheduleMentorshipRequest request, String mentorId) {
+        Mentorship mentorship = findForMentor(id, mentorId);
 
-        if (!mentorship.getMentorId().equals(mentorId)) {
-            throw new ForbiddenException("Você não é o mentor desta mentoria");
-        }
-        if (!SCHEDULABLE_FROM.contains(mentorship.getStatus())) {
-            throw new ConflictException(
-                    "Não é possível agendar uma mentoria com status " + mentorship.getStatus());
+        if (!mentorship.getStatus().canTransitionTo(MentorshipStatus.SCHEDULED)) {
+            throw new BusinessRuleException(
+                    "invalid_status_transition",
+                    "Não é possível agendar uma mentoria com status " + mentorship.getStatus().getValue());
         }
 
-        mentorship.setSchedule(new Schedule(dateTime, false));
+        ScheduledSession session = ScheduledSession.builder()
+                .scheduledAt(request.scheduledAt())
+                .duration(request.duration())
+                .format(request.format())
+                .meetingLink(request.meetingLink())
+                .location(request.location())
+                .timezone(request.timezone())
+                .confirmationStatus("pending")
+                .build();
+
+        mentorship.setScheduledSession(session);
         mentorship.setStatus(MentorshipStatus.SCHEDULED);
 
         return mapper.toResponse(repository.save(mentorship));
     }
 
-    /** Mentorado confirma a data/hora proposta pelo mentor. */
+    /**
+     * Mentorado confirma ou recusa o horário (README 5.4):
+     * - confirmed = true  -> mantém scheduled, confirmationStatus = "confirmed"
+     * - confirmed = false -> volta a matched, confirmationStatus = "rejected"
+     */
     @Transactional
-    public MentorshipScheduleResponse confirmSchedule(Long id, String menteeId) {
-        Mentorship mentorship = find(id);
+    public MentorshipScheduleResponse confirmSchedule(Long id, boolean confirmed, String menteeId) {
+        Mentorship mentorship = findForMentee(id, menteeId);
 
-        if (!mentorship.getMenteeId().equals(menteeId)) {
-            throw new ForbiddenException("Você não é o mentorado desta mentoria");
-        }
-        if (mentorship.getStatus() != MentorshipStatus.SCHEDULED) {
-            throw new ConflictException(
-                    "Mentoria não está aguardando confirmação de agendamento (status atual: "
-                            + mentorship.getStatus() + ")");
+        if (mentorship.getStatus() != MentorshipStatus.SCHEDULED || mentorship.getScheduledSession() == null) {
+            throw new BusinessRuleException(
+                    "no_scheduled_session",
+                    "Não há sessão agendada aguardando confirmação");
         }
 
-        mentorship.getSchedule().setConfirmedByMentee(true);
-        mentorship.setStatus(MentorshipStatus.CONFIRMED);
+        if (confirmed) {
+            mentorship.getScheduledSession().setConfirmationStatus("confirmed");
+            mentorship.setStatus(MentorshipStatus.SCHEDULED);
+        } else {
+            mentorship.getScheduledSession().setConfirmationStatus("rejected");
+            mentorship.setStatus(MentorshipStatus.MATCHED);
+        }
 
         return mapper.toResponse(repository.save(mentorship));
     }
 
     /**
-     * Atualiza o status manualmente. Só aceita CANCELLED ou COMPLETED como destino;
-     * SCHEDULED/CONFIRMED passam pelos endpoints dedicados, e PENDING/CHANGE_REQUESTED
-     * são definidos por outras frentes.
+     * Participante cancela a mentoria (README 5.4: só aceita {"status":"cancelled"}).
      */
     @Transactional
     public MentorshipScheduleResponse updateStatus(Long id, MentorshipStatus newStatus, String userId) {
-        Mentorship mentorship = find(id);
-        requireParticipant(mentorship, userId);
+        Mentorship mentorship = findForParticipant(id, userId);
 
-        MentorshipStatus current = mentorship.getStatus();
-
-        switch (newStatus) {
-            case CANCELLED -> {
-                if (!CANCELLABLE_FROM.contains(current)) {
-                    throw new ConflictException(
-                            "Não é possível cancelar uma mentoria com status " + current);
-                }
-            }
-            case COMPLETED -> {
-                if (current != MentorshipStatus.CONFIRMED) {
-                    throw new ConflictException(
-                            "Só é possível concluir uma mentoria CONFIRMED (status atual: " + current + ")");
-                }
-            }
-            default -> throw new ConflictException(
-                    "PUT /status só aceita CANCELLED ou COMPLETED; use os endpoints de agendamento "
-                            + "para SCHEDULED/CONFIRMED");
+        if (newStatus != MentorshipStatus.CANCELLED) {
+            throw new BusinessRuleException(
+                    "invalid_status_transition",
+                    "PUT /status aceita apenas o status 'cancelled'");
         }
 
-        mentorship.setStatus(newStatus);
+        if (!mentorship.getStatus().canTransitionTo(MentorshipStatus.CANCELLED)) {
+            throw new BusinessRuleException(
+                    "invalid_status_transition",
+                    "Não é possível cancelar uma mentoria com status " + mentorship.getStatus().getValue());
+        }
+
+        mentorship.setStatus(MentorshipStatus.CANCELLED);
         return mapper.toResponse(repository.save(mentorship));
     }
 
-    private Mentorship find(Long id) {
-        return repository.findById(id)
-                .orElseThrow(() -> new NotFoundException("Mentoria não encontrada"));
+    private Mentorship findForMentor(Long id, String mentorId) {
+        Mentorship mentorship = findById(id);
+        if (mentorship.getMentorId() == null || !mentorship.getMentorId().equals(mentorId)) {
+            throw new NotFoundException("Mentoria não encontrada");
+        }
+        return mentorship;
     }
 
-    private void requireParticipant(Mentorship mentorship, String userId) {
-        if (!userId.equals(mentorship.getMentorId()) && !userId.equals(mentorship.getMenteeId())) {
-            throw new ForbiddenException("Você não participa desta mentoria");
+    private Mentorship findForMentee(Long id, String menteeId) {
+        Mentorship mentorship = findById(id);
+        if (!mentorship.getMenteeId().equals(menteeId)) {
+            throw new NotFoundException("Mentoria não encontrada");
         }
+        return mentorship;
+    }
+
+    private Mentorship findForParticipant(Long id, String userId) {
+        Mentorship mentorship = findById(id);
+        boolean isMentor = userId.equals(mentorship.getMentorId());
+        boolean isMentee = userId.equals(mentorship.getMenteeId());
+        if (!isMentor && !isMentee) {
+            throw new NotFoundException("Mentoria não encontrada");
+        }
+        return mentorship;
+    }
+
+    private Mentorship findById(Long id) {
+        return repository.findById(id)
+                .orElseThrow(() -> new NotFoundException("Mentoria não encontrada"));
     }
 }

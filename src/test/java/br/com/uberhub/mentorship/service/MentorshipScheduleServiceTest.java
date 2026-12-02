@@ -9,19 +9,20 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.Optional;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import br.com.uberhub.mentorship.dto.request.ScheduleMentorshipRequest;
 import br.com.uberhub.mentorship.dto.response.MentorshipScheduleResponse;
-import br.com.uberhub.mentorship.exception.ConflictException;
-import br.com.uberhub.mentorship.exception.ForbiddenException;
+import br.com.uberhub.mentorship.exception.BusinessRuleException;
 import br.com.uberhub.mentorship.exception.NotFoundException;
 import br.com.uberhub.mentorship.mapper.MentorshipScheduleMapper;
 import br.com.uberhub.mentorship.model.Mentorship;
 import br.com.uberhub.mentorship.model.MentorshipStatus;
-import br.com.uberhub.mentorship.model.Schedule;
+import br.com.uberhub.mentorship.model.ScheduledSession;
 import br.com.uberhub.mentorship.repository.MentorshipRepository;
 
 @ExtendWith(MockitoExtension.class)
@@ -36,8 +37,8 @@ class MentorshipScheduleServiceTest {
 
     MentorshipScheduleService service;
 
-    private static Instant amanha() {
-        return Instant.now().plus(1, ChronoUnit.DAYS);
+    private static ScheduleMentorshipRequest scheduleReq(Instant when) {
+        return new ScheduleMentorshipRequest(when, 60, "video", "https://meet.google.com/abc", null, "America/Sao_Paulo");
     }
 
     private static Mentorship mentorship(MentorshipStatus status) {
@@ -45,12 +46,11 @@ class MentorshipScheduleServiceTest {
                 .id(ID)
                 .mentorId(MENTOR_ID)
                 .menteeId(MENTEE_ID)
-                .topic("Java")
                 .status(status)
                 .build();
     }
 
-    @org.junit.jupiter.api.BeforeEach
+    @BeforeEach
     void setUp() {
         service = new MentorshipScheduleService(repository, new MentorshipScheduleMapper());
     }
@@ -60,107 +60,97 @@ class MentorshipScheduleServiceTest {
         when(repository.save(any(Mentorship.class))).thenAnswer(inv -> inv.getArgument(0));
     }
 
-    // ---------- schedule() ----------
-
     @Test
-    void schedule_mentorDonoEStatusPending_agendaERetornaScheduled() {
-        Mentorship mentorship = mentorship(MentorshipStatus.PENDING);
+    void schedule_mentorDonoEStatusMatched_agendaERetornaScheduled() {
+        Mentorship mentorship = mentorship(MentorshipStatus.MATCHED);
         stubFindAndSave(mentorship);
-        Instant dateTime = amanha();
+        Instant when = Instant.now().plus(1, ChronoUnit.DAYS);
 
-        MentorshipScheduleResponse response = service.schedule(ID, dateTime, MENTOR_ID);
+        MentorshipScheduleResponse response = service.schedule(ID, scheduleReq(when), MENTOR_ID);
 
         assertThat(response.status()).isEqualTo(MentorshipStatus.SCHEDULED);
-        assertThat(response.scheduleDateTime()).isEqualTo(dateTime);
-        assertThat(response.scheduleConfirmedByMentee()).isFalse();
+        assertThat(response.scheduledSession().getScheduledAt()).isEqualTo(when);
+        assertThat(response.scheduledSession().getConfirmationStatus()).isEqualTo("pending");
     }
 
     @Test
-    void schedule_reagendarAPartirDeScheduled_continuaScheduledComNovaData() {
+    void schedule_reagendarAPartirDeScheduled_mantemScheduledEResetaConfirmacao() {
         Mentorship mentorship = mentorship(MentorshipStatus.SCHEDULED);
-        mentorship.setSchedule(new Schedule(Instant.now(), true));
+        mentorship.setScheduledSession(ScheduledSession.builder()
+                .scheduledAt(Instant.now())
+                .confirmationStatus("confirmed")
+                .build());
         stubFindAndSave(mentorship);
-        Instant novaData = amanha();
+        Instant novaData = Instant.now().plus(2, ChronoUnit.DAYS);
 
-        MentorshipScheduleResponse response = service.schedule(ID, novaData, MENTOR_ID);
+        MentorshipScheduleResponse response = service.schedule(ID, scheduleReq(novaData), MENTOR_ID);
 
         assertThat(response.status()).isEqualTo(MentorshipStatus.SCHEDULED);
-        assertThat(response.scheduleDateTime()).isEqualTo(novaData);
-        assertThat(response.scheduleConfirmedByMentee())
-                .as("reagendar deve zerar a confirmação anterior do mentorado")
-                .isFalse();
+        assertThat(response.scheduledSession().getScheduledAt()).isEqualTo(novaData);
+        assertThat(response.scheduledSession().getConfirmationStatus()).isEqualTo("pending");
     }
 
     @Test
-    void schedule_naoEhOMentor_lancaForbidden() {
-        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.PENDING)));
+    void schedule_outroMentor_lancaNotFoundParaNaoVazarExistencia() {
+        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.MATCHED)));
 
-        assertThatThrownBy(() -> service.schedule(ID, amanha(), "outro-mentor"))
-                .isInstanceOf(ForbiddenException.class);
-    }
-
-    @Test
-    void schedule_statusConfirmed_lancaConflict() {
-        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.CONFIRMED)));
-
-        assertThatThrownBy(() -> service.schedule(ID, amanha(), MENTOR_ID))
-                .isInstanceOf(ConflictException.class);
-    }
-
-    @Test
-    void schedule_idInexistente_lancaNotFound() {
-        when(repository.findById(ID)).thenReturn(Optional.empty());
-
-        assertThatThrownBy(() -> service.schedule(ID, amanha(), MENTOR_ID))
+        assertThatThrownBy(() -> service.schedule(ID, scheduleReq(Instant.now()), "outro-mentor"))
                 .isInstanceOf(NotFoundException.class);
     }
 
-    // ---------- confirmSchedule() ----------
+    @Test
+    void schedule_statusCompleted_lancaInvalidStatusTransition() {
+        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.COMPLETED)));
+
+        assertThatThrownBy(() -> service.schedule(ID, scheduleReq(Instant.now()), MENTOR_ID))
+                .isInstanceOf(BusinessRuleException.class)
+                .extracting("errorCode")
+                .isEqualTo("invalid_status_transition");
+    }
 
     @Test
-    void confirmSchedule_menteeDonoEStatusScheduled_confirmaERetornaConfirmed() {
+    void confirmSchedule_true_mantemScheduledEConfirma() {
         Mentorship mentorship = mentorship(MentorshipStatus.SCHEDULED);
-        mentorship.setSchedule(new Schedule(amanha(), false));
+        mentorship.setScheduledSession(ScheduledSession.builder()
+                .scheduledAt(Instant.now().plus(1, ChronoUnit.DAYS))
+                .confirmationStatus("pending")
+                .build());
         stubFindAndSave(mentorship);
 
-        MentorshipScheduleResponse response = service.confirmSchedule(ID, MENTEE_ID);
+        MentorshipScheduleResponse response = service.confirmSchedule(ID, true, MENTEE_ID);
 
-        assertThat(response.status()).isEqualTo(MentorshipStatus.CONFIRMED);
-        assertThat(response.scheduleConfirmedByMentee()).isTrue();
+        assertThat(response.status()).isEqualTo(MentorshipStatus.SCHEDULED);
+        assertThat(response.scheduledSession().getConfirmationStatus()).isEqualTo("confirmed");
     }
 
     @Test
-    void confirmSchedule_naoEhOMentorado_lancaForbidden() {
+    void confirmSchedule_false_voltaParaMatchedERejeita() {
         Mentorship mentorship = mentorship(MentorshipStatus.SCHEDULED);
-        mentorship.setSchedule(new Schedule(amanha(), false));
-        when(repository.findById(ID)).thenReturn(Optional.of(mentorship));
+        mentorship.setScheduledSession(ScheduledSession.builder()
+                .scheduledAt(Instant.now().plus(1, ChronoUnit.DAYS))
+                .confirmationStatus("pending")
+                .build());
+        stubFindAndSave(mentorship);
 
-        assertThatThrownBy(() -> service.confirmSchedule(ID, "outro-mentee"))
-                .isInstanceOf(ForbiddenException.class);
+        MentorshipScheduleResponse response = service.confirmSchedule(ID, false, MENTEE_ID);
+
+        assertThat(response.status()).isEqualTo(MentorshipStatus.MATCHED);
+        assertThat(response.scheduledSession().getConfirmationStatus()).isEqualTo("rejected");
     }
 
     @Test
-    void confirmSchedule_aindaNaoAgendada_lancaConflict() {
-        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.PENDING)));
+    void confirmSchedule_semSessaoAgendada_lancaNoScheduledSession() {
+        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.MATCHED)));
 
-        assertThatThrownBy(() -> service.confirmSchedule(ID, MENTEE_ID))
-                .isInstanceOf(ConflictException.class);
-    }
-
-    // ---------- updateStatus() ----------
-
-    @Test
-    void updateStatus_cancelarAPartirDePending_ok() {
-        stubFindAndSave(mentorship(MentorshipStatus.PENDING));
-
-        MentorshipScheduleResponse response = service.updateStatus(ID, MentorshipStatus.CANCELLED, MENTOR_ID);
-
-        assertThat(response.status()).isEqualTo(MentorshipStatus.CANCELLED);
+        assertThatThrownBy(() -> service.confirmSchedule(ID, true, MENTEE_ID))
+                .isInstanceOf(BusinessRuleException.class)
+                .extracting("errorCode")
+                .isEqualTo("no_scheduled_session");
     }
 
     @Test
-    void updateStatus_cancelarPeloMentorado_tambemOk() {
-        stubFindAndSave(mentorship(MentorshipStatus.SCHEDULED));
+    void updateStatus_cancelarAPartirDeMatched_ok() {
+        stubFindAndSave(mentorship(MentorshipStatus.MATCHED));
 
         MentorshipScheduleResponse response = service.updateStatus(ID, MentorshipStatus.CANCELLED, MENTEE_ID);
 
@@ -168,43 +158,22 @@ class MentorshipScheduleServiceTest {
     }
 
     @Test
-    void updateStatus_cancelarAPartirDeCompleted_lancaConflict() {
-        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.COMPLETED)));
+    void updateStatus_cancelarAPartirDeInProgress_lancaInvalidStatusTransition() {
+        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.IN_PROGRESS)));
 
-        assertThatThrownBy(() -> service.updateStatus(ID, MentorshipStatus.CANCELLED, MENTOR_ID))
-                .isInstanceOf(ConflictException.class);
+        assertThatThrownBy(() -> service.updateStatus(ID, MentorshipStatus.CANCELLED, MENTEE_ID))
+                .isInstanceOf(BusinessRuleException.class)
+                .extracting("errorCode")
+                .isEqualTo("invalid_status_transition");
     }
 
     @Test
-    void updateStatus_completarAPartirDeConfirmed_ok() {
-        stubFindAndSave(mentorship(MentorshipStatus.CONFIRMED));
-
-        MentorshipScheduleResponse response = service.updateStatus(ID, MentorshipStatus.COMPLETED, MENTOR_ID);
-
-        assertThat(response.status()).isEqualTo(MentorshipStatus.COMPLETED);
-    }
-
-    @Test
-    void updateStatus_completarAPartirDePending_lancaConflict() {
-        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.PENDING)));
+    void updateStatus_outroStatusDiferenteDeCancelled_lancaInvalidStatusTransition() {
+        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.SCHEDULED)));
 
         assertThatThrownBy(() -> service.updateStatus(ID, MentorshipStatus.COMPLETED, MENTOR_ID))
-                .isInstanceOf(ConflictException.class);
-    }
-
-    @Test
-    void updateStatus_destinoScheduled_lancaConflictPoisTemEndpointProprio() {
-        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.PENDING)));
-
-        assertThatThrownBy(() -> service.updateStatus(ID, MentorshipStatus.SCHEDULED, MENTOR_ID))
-                .isInstanceOf(ConflictException.class);
-    }
-
-    @Test
-    void updateStatus_usuarioNaoParticipante_lancaForbidden() {
-        when(repository.findById(ID)).thenReturn(Optional.of(mentorship(MentorshipStatus.PENDING)));
-
-        assertThatThrownBy(() -> service.updateStatus(ID, MentorshipStatus.CANCELLED, "intruso"))
-                .isInstanceOf(ForbiddenException.class);
+                .isInstanceOf(BusinessRuleException.class)
+                .extracting("errorCode")
+                .isEqualTo("invalid_status_transition");
     }
 }

@@ -1,11 +1,15 @@
 package br.com.uberhub.mentorship.exception;
 
-import java.time.Instant;
-import java.util.List;
+import java.time.LocalDateTime;
 
-public record ErrorResponse(Instant timestamp, int status, String error, String message, List<String> details) {
+public record ErrorResponse(
+        int status,
+        String error,
+        String message,
+        String path,
+        LocalDateTime timestamp) {
 
-    public static ErrorResponse of(int status, String error, String message, List<String> details) {
-        return new ErrorResponse(Instant.now(), status, error, message, details);
+    public static ErrorResponse of(int status, String error, String message, String path) {
+        return new ErrorResponse(status, error, message, path, LocalDateTime.now());
     }
 }

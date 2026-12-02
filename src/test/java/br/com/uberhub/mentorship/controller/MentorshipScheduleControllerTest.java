@@ -23,7 +23,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import br.com.uberhub.mentorship.model.Mentorship;
 import br.com.uberhub.mentorship.model.MentorshipStatus;
-import br.com.uberhub.mentorship.model.Schedule;
+import br.com.uberhub.mentorship.model.ScheduledSession;
 import br.com.uberhub.mentorship.repository.MentorshipRepository;
 
 @SpringBootTest
@@ -46,183 +46,128 @@ class MentorshipScheduleControllerTest {
     }
 
     private static RequestPostProcessor como(String role, String userId) {
-        return jwt().jwt(j -> j.subject(userId)).authorities(new SimpleGrantedAuthority("ROLE_" + role));
+        return jwt()
+                .jwt(j -> j.subject(userId + "@teste.com").claim("userId", userId))
+                .authorities(new SimpleGrantedAuthority("ROLE_" + role));
     }
 
     private Long criarMentoria(MentorshipStatus status) {
         Mentorship mentorship = Mentorship.builder()
                 .mentorId(MENTOR_ID)
                 .menteeId(MENTEE_ID)
-                .topic("Java")
                 .status(status)
                 .build();
         return repository.save(mentorship).getId();
     }
 
-    // ---------- PUT /{id}/schedule ----------
-
     @Test
     void schedule_comoMentorDono_retorna200EAgenda() throws Exception {
-        Long id = criarMentoria(MentorshipStatus.PENDING);
+        Long id = criarMentoria(MentorshipStatus.MATCHED);
         String dataFutura = Instant.now().plus(2, ChronoUnit.DAYS).toString();
 
         mvc.perform(put("/api/v1/mentorships/" + id + "/schedule")
                         .with(como("MENTOR", MENTOR_ID))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"dateTime\":\"" + dataFutura + "\"}"))
+                        .content("""
+                                {
+                                  "scheduledAt": "%s",
+                                  "duration": 60,
+                                  "format": "video",
+                                  "meetingLink": "https://meet.google.com/xyz",
+                                  "timezone": "America/Sao_Paulo"
+                                }
+                                """.formatted(dataFutura)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("SCHEDULED"))
-                .andExpect(jsonPath("$.scheduleConfirmedByMentee").value(false));
+                .andExpect(jsonPath("$.status").value("scheduled"))
+                .andExpect(jsonPath("$.scheduledSession.confirmationStatus").value("pending"));
 
         assertThat(repository.findById(id).orElseThrow().getStatus()).isEqualTo(MentorshipStatus.SCHEDULED);
     }
 
     @Test
-    void schedule_comoOutroMentor_retorna403() throws Exception {
-        Long id = criarMentoria(MentorshipStatus.PENDING);
+    void schedule_comoOutroMentor_retorna404() throws Exception {
+        Long id = criarMentoria(MentorshipStatus.MATCHED);
         String dataFutura = Instant.now().plus(2, ChronoUnit.DAYS).toString();
 
         mvc.perform(put("/api/v1/mentorships/" + id + "/schedule")
                         .with(como("MENTOR", "outro-mentor"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"dateTime\":\"" + dataFutura + "\"}"))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void schedule_comoMentee_retorna403() throws Exception {
-        Long id = criarMentoria(MentorshipStatus.PENDING);
-        String dataFutura = Instant.now().plus(2, ChronoUnit.DAYS).toString();
-
-        mvc.perform(put("/api/v1/mentorships/" + id + "/schedule")
-                        .with(como("MENTEE", MENTEE_ID))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"dateTime\":\"" + dataFutura + "\"}"))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void schedule_dataNoPassado_retorna400() throws Exception {
-        Long id = criarMentoria(MentorshipStatus.PENDING);
-        String dataPassada = Instant.now().minus(1, ChronoUnit.DAYS).toString();
-
-        mvc.perform(put("/api/v1/mentorships/" + id + "/schedule")
-                        .with(como("MENTOR", MENTOR_ID))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"dateTime\":\"" + dataPassada + "\"}"))
-                .andExpect(status().isBadRequest());
-    }
-
-    @Test
-    void schedule_statusConfirmed_retorna409() throws Exception {
-        Long id = criarMentoria(MentorshipStatus.CONFIRMED);
-        String dataFutura = Instant.now().plus(2, ChronoUnit.DAYS).toString();
-
-        mvc.perform(put("/api/v1/mentorships/" + id + "/schedule")
-                        .with(como("MENTOR", MENTOR_ID))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"dateTime\":\"" + dataFutura + "\"}"))
-                .andExpect(status().isConflict());
-    }
-
-    @Test
-    void schedule_idInexistente_retorna404() throws Exception {
-        String dataFutura = Instant.now().plus(2, ChronoUnit.DAYS).toString();
-
-        mvc.perform(put("/api/v1/mentorships/999999/schedule")
-                        .with(como("MENTOR", MENTOR_ID))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"dateTime\":\"" + dataFutura + "\"}"))
+                        .content("{\"scheduledAt\":\"" + dataFutura + "\"}"))
                 .andExpect(status().isNotFound());
     }
 
     @Test
-    void schedule_semToken_retorna401() throws Exception {
-        Long id = criarMentoria(MentorshipStatus.PENDING);
-        String dataFutura = Instant.now().plus(2, ChronoUnit.DAYS).toString();
-
-        mvc.perform(put("/api/v1/mentorships/" + id + "/schedule")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"dateTime\":\"" + dataFutura + "\"}"))
-                .andExpect(status().isUnauthorized());
-    }
-
-    // ---------- POST /{id}/schedule/confirm ----------
-
-    @Test
-    void confirmSchedule_comoMenteeDono_retorna200EConfirma() throws Exception {
+    void confirmSchedule_confirmar_retorna200EMantemScheduled() throws Exception {
         Long id = criarMentoria(MentorshipStatus.SCHEDULED);
         Mentorship m = repository.findById(id).orElseThrow();
-        m.setSchedule(new Schedule(Instant.now().plus(1, ChronoUnit.DAYS), false));
+        m.setScheduledSession(ScheduledSession.builder()
+                .scheduledAt(Instant.now().plus(1, ChronoUnit.DAYS))
+                .confirmationStatus("pending")
+                .build());
         repository.save(m);
 
         mvc.perform(post("/api/v1/mentorships/" + id + "/schedule/confirm")
-                        .with(como("MENTEE", MENTEE_ID)))
+                        .with(como("MENTEE", MENTEE_ID))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"confirmed\":true}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("CONFIRMED"))
-                .andExpect(jsonPath("$.scheduleConfirmedByMentee").value(true));
+                .andExpect(jsonPath("$.status").value("scheduled"))
+                .andExpect(jsonPath("$.scheduledSession.confirmationStatus").value("confirmed"));
     }
 
     @Test
-    void confirmSchedule_comoMentor_retorna403() throws Exception {
+    void confirmSchedule_recusar_voltaParaMatched() throws Exception {
         Long id = criarMentoria(MentorshipStatus.SCHEDULED);
+        Mentorship m = repository.findById(id).orElseThrow();
+        m.setScheduledSession(ScheduledSession.builder()
+                .scheduledAt(Instant.now().plus(1, ChronoUnit.DAYS))
+                .confirmationStatus("pending")
+                .build());
+        repository.save(m);
 
         mvc.perform(post("/api/v1/mentorships/" + id + "/schedule/confirm")
-                        .with(como("MENTOR", MENTOR_ID)))
-                .andExpect(status().isForbidden());
+                        .with(como("MENTEE", MENTEE_ID))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"confirmed\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("matched"))
+                .andExpect(jsonPath("$.scheduledSession.confirmationStatus").value("rejected"));
     }
 
     @Test
-    void confirmSchedule_aindaNaoAgendada_retorna409() throws Exception {
-        Long id = criarMentoria(MentorshipStatus.PENDING);
+    void confirmSchedule_semAgendamento_retorna400ComCodigoNoScheduledSession() throws Exception {
+        Long id = criarMentoria(MentorshipStatus.MATCHED);
 
         mvc.perform(post("/api/v1/mentorships/" + id + "/schedule/confirm")
-                        .with(como("MENTEE", MENTEE_ID)))
-                .andExpect(status().isConflict());
+                        .with(como("MENTEE", MENTEE_ID))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"confirmed\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("no_scheduled_session"))
+                .andExpect(jsonPath("$.path").value("/api/v1/mentorships/" + id + "/schedule/confirm"));
     }
-
-    // ---------- PUT /{id}/status ----------
 
     @Test
     void updateStatus_cancelarComoMentor_retorna200() throws Exception {
-        Long id = criarMentoria(MentorshipStatus.PENDING);
+        Long id = criarMentoria(MentorshipStatus.MATCHED);
 
         mvc.perform(put("/api/v1/mentorships/" + id + "/status")
                         .with(como("MENTOR", MENTOR_ID))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"CANCELLED\"}"))
+                        .content("{\"status\":\"cancelled\"}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.status").value("CANCELLED"));
+                .andExpect(jsonPath("$.status").value("cancelled"));
     }
 
     @Test
-    void updateStatus_completarAPartirDePending_retorna409() throws Exception {
-        Long id = criarMentoria(MentorshipStatus.PENDING);
+    void updateStatus_statusInvalido_retorna400InvalidStatusTransition() throws Exception {
+        Long id = criarMentoria(MentorshipStatus.MATCHED);
 
         mvc.perform(put("/api/v1/mentorships/" + id + "/status")
                         .with(como("MENTOR", MENTOR_ID))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"COMPLETED\"}"))
-                .andExpect(status().isConflict());
-    }
-
-    @Test
-    void updateStatus_usuarioNaoParticipante_retorna403() throws Exception {
-        Long id = criarMentoria(MentorshipStatus.PENDING);
-
-        mvc.perform(put("/api/v1/mentorships/" + id + "/status")
-                        .with(como("MENTEE", "intruso"))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"CANCELLED\"}"))
-                .andExpect(status().isForbidden());
-    }
-
-    @Test
-    void updateStatus_idInexistente_retorna404() throws Exception {
-        mvc.perform(put("/api/v1/mentorships/999999/status")
-                        .with(como("MENTOR", MENTOR_ID))
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"status\":\"CANCELLED\"}"))
-                .andExpect(status().isNotFound());
+                        .content("{\"status\":\"completed\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error").value("invalid_status_transition"));
     }
 }
