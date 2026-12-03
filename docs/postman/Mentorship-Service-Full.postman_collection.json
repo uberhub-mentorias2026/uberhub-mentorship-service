@@ -1,0 +1,214 @@
+{
+  "info": {
+    "_postman_id": "a7b8c9d0-1122-3344-5566-778899aabbcc",
+    "name": "UberHub - Mentorship Service (Completo)",
+    "description": "Coleção completa do mentorship-service com geração automática de tokens JWT (HS256) para Mentee, Mentor e Admin.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:8084" },
+    { "key": "jwtSecret", "value": "uberhub-mentorship-dev-secret-key-2026-32chars" },
+    { "key": "menteeId", "value": "mentee-demo-1" },
+    { "key": "mentorId", "value": "mentor-demo-1" },
+    { "key": "adminId", "value": "admin-demo-1" },
+    { "key": "mentorshipId", "value": "1" },
+    { "key": "voucherCode", "value": "DEMO-0001-AAAA" }
+  ],
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "function base64url(source) {",
+          "  let encoded = CryptoJS.enc.Base64.stringify(source);",
+          "  encoded = encoded.replace(/=+$/, '').replace(/\\+/g, '-').replace(/\\//g, '_');",
+          "  return encoded;",
+          "}",
+          "function signJwt(userId, email, roles) {",
+          "  const header = base64url(CryptoJS.enc.Utf8.parse(JSON.stringify({ alg: 'HS256', typ: 'JWT' })));",
+          "  const now = Math.floor(Date.now() / 1000);",
+          "  const payload = base64url(CryptoJS.enc.Utf8.parse(JSON.stringify({",
+          "    sub: email, userId: userId, roles: roles, iat: now, exp: now + 3600",
+          "  })));",
+          "  const secret = pm.collectionVariables.get('jwtSecret');",
+          "  const sig = base64url(CryptoJS.HmacSHA256(header + '.' + payload, secret));",
+          "  return header + '.' + payload + '.' + sig;",
+          "}",
+          "pm.variables.set('menteeToken', signJwt(pm.collectionVariables.get('menteeId'), 'mentee@uberhub.com', 'ROLE_MENTEE'));",
+          "pm.variables.set('mentorToken', signJwt(pm.collectionVariables.get('mentorId'), 'mentor@uberhub.com', 'ROLE_MENTOR'));",
+          "pm.variables.set('adminToken', signJwt(pm.collectionVariables.get('adminId'), 'admin@uberhub.com', 'ROLE_ADMIN'));"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Vouchers",
+      "item": [
+        {
+          "name": "Gerar Vouchers (ADMIN)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{adminToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"ownerId\": \"{{mentorId}}\",\n  \"quantity\": 2\n}" },
+            "url": "{{baseUrl}}/api/v1/vouchers"
+          }
+        },
+        {
+          "name": "Validar Voucher (Público)",
+          "request": {
+            "method": "GET",
+            "url": "{{baseUrl}}/api/v1/vouchers/{{voucherCode}}/validate"
+          }
+        },
+        {
+          "name": "Resgatar Voucher (MENTEE - aceita XXXX-XXXX-XXXX ou MNT-XXXXXXXX)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{menteeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"code\": \"{{voucherCode}}\"\n}" },
+            "url": "{{baseUrl}}/api/v1/vouchers/redeem"
+          }
+        }
+      ]
+    },
+    {
+      "name": "2. Ciclo de Mentoria (Matchmaking -> Agendamento -> Feedback)",
+      "item": [
+        {
+          "name": "Solicitar Mentoria e Matchmaking (MENTEE)",
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  const data = pm.response.json();",
+                  "  pm.collectionVariables.set('mentorshipId', data.id);",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{menteeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"preferences\": {\n    \"expertise\": [\"Java\", \"Spring Boot\"],\n    \"availableTimes\": [\"Terça 19:00\", \"Quinta 20:00\"],\n    \"preferredLanguage\": \"pt-BR\",\n    \"sessionFormat\": \"online\"\n  }\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/mentorships"
+          }
+        },
+        {
+          "name": "Listar Mentorias do Mentorado (MENTEE)",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "Authorization", "value": "Bearer {{menteeToken}}" } ],
+            "url": "{{baseUrl}}/api/v1/mentorships/mentee"
+          }
+        },
+        {
+          "name": "Listar Mentorias do Mentor (MENTOR)",
+          "request": {
+            "method": "GET",
+            "header": [ { "key": "Authorization", "value": "Bearer {{mentorToken}}" } ],
+            "url": "{{baseUrl}}/api/v1/mentorships/mentor"
+          }
+        },
+        {
+          "name": "Agendar Sessão (MENTOR)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{mentorToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"dateTime\": \"2026-12-10T19:00:00\",\n  \"duration\": 60,\n  \"meetingLink\": \"https://meet.google.com/uberhub-mentoria\",\n  \"notes\": \"Sessão de arquitetura e carreira\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/mentorships/{{mentorshipId}}/schedule"
+          }
+        },
+        {
+          "name": "Confirmar Presença (MENTEE)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{menteeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"confirmed\": true\n}" },
+            "url": "{{baseUrl}}/api/v1/mentorships/{{mentorshipId}}/schedule/confirm"
+          }
+        },
+        {
+          "name": "Feedback do Mentor - Sessão Realizada (MENTOR)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{mentorToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"sessionCompleted\": true\n}" },
+            "url": "{{baseUrl}}/api/v1/mentorships/{{mentorshipId}}/feedback/mentor"
+          }
+        },
+        {
+          "name": "Feedback do Mentorado + Recompensa (MENTEE)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{menteeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"rating\": 5,\n  \"feedback\": \"Excelente mentoria, muito prática!\",\n  \"mentorHelpfulness\": 5,\n  \"goalAchievement\": 5\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/mentorships/{{mentorshipId}}/feedback/mentee"
+          }
+        },
+        {
+          "name": "Solicitar Troca de Mentor/Horário (MENTEE)",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{menteeToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"changeType\": \"schedule\",\n  \"reason\": \"Conflito de agenda nesta semana\"\n}"
+            },
+            "url": "{{baseUrl}}/api/v1/mentorships/{{mentorshipId}}/request-change"
+          }
+        },
+        {
+          "name": "Atualizar Status (MENTOR/MENTEE)",
+          "request": {
+            "method": "PUT",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{mentorToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": { "mode": "raw", "raw": "{\n  \"status\": \"cancelled\"\n}" },
+            "url": "{{baseUrl}}/api/v1/mentorships/{{mentorshipId}}/status"
+          }
+        }
+      ]
+    }
+  ]
+}
