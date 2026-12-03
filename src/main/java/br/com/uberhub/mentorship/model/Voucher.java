@@ -19,7 +19,7 @@ public class Voucher {
     private Long id;
 
     /** Formato fixo XXXX-XXXX-XXXX (14 caracteres, com hifens). */
-    @Column(nullable = false, unique = true, columnDefinition = "CHAR(14)")
+    @Column(nullable = false, unique = true, length = 32)
     private String code;
 
     @Enumerated(EnumType.STRING)
