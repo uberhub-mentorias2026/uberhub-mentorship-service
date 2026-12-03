@@ -20,13 +20,13 @@ import lombok.NoArgsConstructor;
 @AllArgsConstructor
 public class MentorshipPreferences {
 
-    @ElementCollection
+    @ElementCollection(fetch = jakarta.persistence.FetchType.EAGER)
     @CollectionTable(name = "mentorship_expertise", joinColumns = @JoinColumn(name = "mentorship_id"))
     @Column(name = "expertise", length = 100)
     @Builder.Default
     private List<String> expertise = new ArrayList<>();
 
-    @ElementCollection
+    @ElementCollection(fetch = jakarta.persistence.FetchType.EAGER)
     @CollectionTable(name = "mentorship_available_times", joinColumns = @JoinColumn(name = "mentorship_id"))
     @Column(name = "available_time", length = 100)
     @Builder.Default
