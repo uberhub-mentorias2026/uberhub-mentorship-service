@@ -24,8 +24,9 @@ public class AdminClient {
     private final ServiceTokenProvider serviceTokenProvider;
 
     public AdminClient(@Value("${services.admin.url}") String adminUrl,
-                       ServiceTokenProvider serviceTokenProvider) {
-        this.restClient = RestClient.builder().baseUrl(adminUrl).build();
+                       ServiceTokenProvider serviceTokenProvider,
+                       RestClient.Builder builder) {
+        this.restClient = builder.baseUrl(adminUrl).build();
         this.serviceTokenProvider = serviceTokenProvider;
     }
 

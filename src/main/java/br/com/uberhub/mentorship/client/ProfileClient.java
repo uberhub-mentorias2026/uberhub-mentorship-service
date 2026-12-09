@@ -17,8 +17,9 @@ public class ProfileClient {
 
     private final RestClient restClient;
 
-    public ProfileClient(@Value("${services.profile.url}") String profileUrl) {
-        this.restClient = RestClient.builder().baseUrl(profileUrl).build();
+    public ProfileClient(@Value("${services.profile.url}") String profileUrl,
+                         RestClient.Builder builder) {
+        this.restClient = builder.baseUrl(profileUrl).build();
     }
 
     public List<MentorProfileDto> getApprovedMentors(String bearerToken) {

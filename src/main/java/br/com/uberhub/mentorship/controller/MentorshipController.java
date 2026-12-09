@@ -1,6 +1,7 @@
 package br.com.uberhub.mentorship.controller;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -33,6 +34,11 @@ public class MentorshipController {
 
     public MentorshipController(MentorshipService service) {
         this.service = service;
+    }
+
+    @GetMapping("/health")
+    public Map<String, String> health() {
+        return Map.of("status", "UP", "service", "mentorship-service");
     }
 
     @PostMapping

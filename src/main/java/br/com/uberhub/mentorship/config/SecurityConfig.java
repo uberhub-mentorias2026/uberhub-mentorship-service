@@ -17,7 +17,6 @@ import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationConverter;
 import org.springframework.security.web.SecurityFilterChain;
 
-/** Segurança stateless baseada no JWT emitido pelo auth-service. */
 @Configuration
 @EnableWebSecurity
 @EnableMethodSecurity
@@ -29,14 +28,13 @@ public class SecurityConfig {
             .csrf(AbstractHttpConfigurer::disable)
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .authorizeHttpRequests(auth -> auth
-                .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/mentorships/health").permitAll()
                 .anyRequest().authenticated())
             .oauth2ResourceServer(oauth -> oauth
                 .jwt(jwt -> jwt.jwtAuthenticationConverter(converter)));
         return http.build();
     }
 
-    /** Chave pública (JWKS, RS256) se configurada; caso contrário, segredo compartilhado (HS256). */
     @Bean
     JwtDecoder jwtDecoder(@Value("${security.jwt.secret}") String secret,
                           @Value("${security.jwt.jwk-set-uri:}") String jwkSetUri) {

@@ -23,8 +23,9 @@ public class HttpMatchmakingClient implements MatchmakingClient {
     private static final Logger log = LoggerFactory.getLogger(HttpMatchmakingClient.class);
     private final RestClient restClient;
 
-    public HttpMatchmakingClient(@Value("${services.matchmaking.url}") String matchmakingUrl) {
-        this.restClient = RestClient.builder().baseUrl(matchmakingUrl).build();
+    public HttpMatchmakingClient(@Value("${services.matchmaking.url}") String matchmakingUrl,
+                                 RestClient.Builder builder) {
+        this.restClient = builder.baseUrl(matchmakingUrl).build();
     }
 
     @Override

@@ -1,6 +1,7 @@
 package br.com.uberhub.mentorship.service;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Optional;
 
@@ -77,9 +78,7 @@ public class MentorshipService {
                 .preferences(preferences)
                 .build());
 
-        List<MentorProfileDto> candidates = profileClient.getApprovedMentors(bearerToken).stream()
-                .filter(m -> m.mentorId() != null && !m.mentorId().equals(menteeId))
-                .toList();
+        List<MentorProfileDto> candidates = fetchApprovedCandidates(menteeId, bearerToken);
 
         if (!candidates.isEmpty()) {
             Optional<MatchmakingResponse> match = matchmakingClient
@@ -92,6 +91,17 @@ public class MentorshipService {
             }
         }
         return MentorshipResponse.from(mentorship);
+    }
+
+    private List<MentorProfileDto> fetchApprovedCandidates(String menteeId, String bearerToken) {
+        try {
+            return profileClient.getApprovedMentors(bearerToken).stream()
+                    .filter(m -> m.mentorId() != null && !m.mentorId().equals(menteeId))
+                    .toList();
+        } catch (Exception ex) {
+            log.warn("Falha ao consultar profile-service; mentoria seguirá como pending_match: {}", ex.getMessage());
+            return Collections.emptyList();
+        }
     }
 
     private String resolveVoucherId(String requestedVoucherId, String bearerToken) {
@@ -172,7 +182,8 @@ public class MentorshipService {
 
         Mentorship saved = repository.save(mentorship);
 
-        if (request.rating() >= 4 && request.goalAchievement() >= 4) {
+        if (request.rating() != null && request.rating() >= 4
+                && request.goalAchievement() != null && request.goalAchievement() >= 4) {
             try {
                 adminClient.createRewardVoucher(menteeId);
             } catch (Exception ex) {
