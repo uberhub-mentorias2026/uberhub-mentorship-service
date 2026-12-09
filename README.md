@@ -2,7 +2,7 @@
 
 Serviço de **Mentorias e Vouchers** do app de mentorias UberHub (Equipe A - Jornada).
 
-- **Porta:** 8084
+- **Porta:** 8088
 - **Base URL:** `http://localhost:8084/api/v1`
 - **Stack:** Java 17, Spring Boot 3.3, MySQL (Spring Data JPA), Spring Security (JWT), OpenFeign
 
