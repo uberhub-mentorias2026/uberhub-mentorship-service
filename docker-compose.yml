@@ -42,7 +42,8 @@ services:
       JWT_ROLES_CLAIM: ${JWT_ROLES_CLAIM:-roles,role}
       PROFILE_URL: http://mock-backend:8080
       ADMIN_URL: http://mock-backend:8080
-      MATCHMAKING_URL: http://mock-backend:8080
+      MATCHMAKING_URL: ${MATCHMAKING_URL:-https://matchmaking-uberhub.northcentralus.cloudapp.azure.com}
+      MATCHMAKING_STUB: ${MATCHMAKING_STUB:-false}
 
 volumes:
   mysql-data:
